@@ -1,7 +1,11 @@
+import { useState, useEffect } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { useToast } from "@/hooks/use-toast";
 import { 
   ArrowLeft,
   Mail,
@@ -15,12 +19,84 @@ import {
   HelpCircle,
   LogOut,
   Trash2,
-  ChevronRight
+  ChevronRight,
+  Loader2
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 
 const Settings = () => {
+  const { user, signOut, loading: authLoading } = useAuth();
+  const { toast } = useToast();
   const navigate = useNavigate();
+  const [profile, setProfile] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      navigate("/auth");
+    }
+  }, [user, authLoading, navigate]);
+
+  useEffect(() => {
+    if (user) {
+      fetchProfile();
+    }
+  }, [user]);
+
+  const fetchProfile = async () => {
+    if (!user) return;
+    
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("user_id", user.id)
+        .single();
+
+      if (error && error.code !== 'PGRST116') {
+        toast({
+          title: "Error fetching profile",
+          description: error.message,
+          variant: "destructive",
+        });
+      } else {
+        setProfile(data);
+      }
+    } catch (error) {
+      console.error("Error fetching profile:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      navigate("/auth");
+      toast({
+        title: "Signed out successfully",
+        description: "You have been signed out of your account",
+      });
+    } catch (error) {
+      toast({
+        title: "Error signing out",
+        description: "There was a problem signing out",
+        variant: "destructive",
+      });
+    }
+  };
+
+  if (authLoading || loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return null;
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -63,7 +139,7 @@ const Settings = () => {
               <Mail className="w-5 h-5 text-muted-foreground" />
               <div className="flex-1">
                 <p className="font-medium">Email</p>
-                <p className="text-sm text-muted-foreground">harshasnade1@gmail.com</p>
+                <p className="text-sm text-muted-foreground">{user.email}</p>
               </div>
             </div>
             
@@ -158,10 +234,13 @@ const Settings = () => {
           </h3>
           
           <Card className="divide-y">
-            <div className="p-4 flex items-center gap-3">
+            <button 
+              onClick={handleSignOut}
+              className="w-full p-4 flex items-center gap-3 hover:bg-muted/50 transition-colors"
+            >
               <LogOut className="w-5 h-5 text-muted-foreground" />
               <span className="font-medium">Sign Out</span>
-            </div>
+            </button>
             
             <div className="p-4 flex items-center gap-3">
               <Trash2 className="w-5 h-5 text-destructive" />

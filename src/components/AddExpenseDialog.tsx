@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import {
   Dialog,
   DialogContent,
@@ -16,29 +18,90 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ArrowLeft } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { ArrowLeft, Loader2 } from "lucide-react";
 
 interface AddExpenseDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onExpenseAdded?: () => void;
 }
 
-export const AddExpenseDialog = ({ open, onOpenChange }: AddExpenseDialogProps) => {
+export const AddExpenseDialog = ({ open, onOpenChange, onExpenseAdded }: AddExpenseDialogProps) => {
+  const { user } = useAuth();
+  const { toast } = useToast();
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [hint, setHint] = useState("");
   const [category, setCategory] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Handle form submission
-    console.log({ description, amount, hint, category });
-    onOpenChange(false);
-    // Reset form
-    setDescription("");
-    setAmount("");
-    setHint("");
-    setCategory("");
+    
+    if (!user) {
+      toast({
+        title: "Error",
+        description: "You must be logged in to add expenses",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    if (!description || !amount || !category) {
+      toast({
+        title: "Error",
+        description: "Please fill in all required fields",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const { error } = await supabase
+        .from("expenses")
+        .insert([
+          {
+            user_id: user.id,
+            amount: parseFloat(amount),
+            description,
+            category,
+            date: new Date().toISOString().split('T')[0],
+          },
+        ]);
+
+      if (error) {
+        toast({
+          title: "Error adding expense",
+          description: error.message,
+          variant: "destructive",
+        });
+      } else {
+        toast({
+          title: "Success!",
+          description: "Expense added successfully",
+        });
+        
+        // Reset form
+        setDescription("");
+        setAmount("");
+        setHint("");
+        setCategory("");
+        
+        onOpenChange(false);
+        onExpenseAdded?.();
+      }
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to add expense",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -111,12 +174,12 @@ export const AddExpenseDialog = ({ open, onOpenChange }: AddExpenseDialogProps) 
                 <SelectValue placeholder="Select Category" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="food">Food</SelectItem>
-                <SelectItem value="accommodation">Accommodation</SelectItem>
-                <SelectItem value="business">Business</SelectItem>
-                <SelectItem value="transportation">Transportation</SelectItem>
-                <SelectItem value="entertainment">Entertainment</SelectItem>
-                <SelectItem value="other">Other</SelectItem>
+                <SelectItem value="Food">Food</SelectItem>
+                <SelectItem value="Accommodation">Accommodation</SelectItem>
+                <SelectItem value="Business">Business</SelectItem>
+                <SelectItem value="Transportation">Transportation</SelectItem>
+                <SelectItem value="Entertainment">Entertainment</SelectItem>
+                <SelectItem value="Other">Other</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -124,8 +187,10 @@ export const AddExpenseDialog = ({ open, onOpenChange }: AddExpenseDialogProps) 
           <Button 
             type="submit" 
             className="w-full h-12 text-base font-medium"
+            disabled={loading}
           >
-            Add Expense
+            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {loading ? "Adding..." : "Add Expense"}
           </Button>
         </form>
       </DialogContent>

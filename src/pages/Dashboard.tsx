@@ -1,9 +1,12 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useState, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
+import { useToast } from "@/hooks/use-toast";
 import { 
   TrendingUp, 
   Settings, 
@@ -13,56 +16,113 @@ import {
   Coffee,
   Home,
   Briefcase,
-  MoreHorizontal
+  MoreHorizontal,
+  Loader2
 } from "lucide-react";
 import { ExpenseItem } from "@/components/ExpenseItem";
 import { MonthSelector } from "@/components/MonthSelector";
 import { CategoryFilter } from "@/components/CategoryFilter";
 import { AddExpenseDialog } from "@/components/AddExpenseDialog";
 
-const mockExpenses = [
-  {
-    id: 1,
-    description: "Cold Coffee",
-    amount: 20.00,
-    category: "Food",
-    date: "2025-09-11",
-    icon: Coffee,
-  },
-  {
-    id: 2,
-    description: "10 packet 2rs each Coffee packet",
-    amount: 20.00,
-    category: "Food", 
-    date: "2025-09-10",
-    icon: Coffee,
-  },
-  {
-    id: 3,
-    description: "1 kg Banana",
-    amount: 40.00,
-    category: "Food",
-    date: "2025-09-10", 
-    icon: Coffee,
-  },
-];
+interface Expense {
+  id: string;
+  amount: number;
+  description: string;
+  category: string;
+  date: string;
+  created_at?: string;
+}
 
 const Dashboard = () => {
+  const { user, loading: authLoading } = useAuth();
+  const { toast } = useToast();
+  const navigate = useNavigate();
   const [selectedMonth, setSelectedMonth] = useState("Sep");
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const totalExpenses = mockExpenses.reduce((sum, expense) => sum + expense.amount, 0);
-  const budget = 200.00;
+  // Redirect to auth if not authenticated
+  useEffect(() => {
+    if (!authLoading && !user) {
+      navigate("/auth");
+    }
+  }, [user, authLoading, navigate]);
+
+  // Fetch expenses from Supabase
+  const fetchExpenses = async () => {
+    if (!user) return;
+    
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from("expenses")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("date", { ascending: false });
+
+      if (error) {
+        toast({
+          title: "Error fetching expenses",
+          description: error.message,
+          variant: "destructive",
+        });
+      } else {
+        setExpenses(data || []);
+      }
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to fetch expenses",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      fetchExpenses();
+    }
+  }, [user]);
+
+  const handleExpenseAdded = () => {
+    fetchExpenses(); // Refresh the expenses list
+  };
+
+  const filteredExpenses = expenses.filter(expense => {
+    if (selectedCategory === "All") return true;
+    return expense.category.toLowerCase() === selectedCategory.toLowerCase();
+  });
+
+  const totalExpenses = filteredExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const budget = 2000.00;
   const budgetUsed = (totalExpenses / budget) * 100;
   const budgetLeft = budget - totalExpenses;
 
-  const categories = [
-    { name: "All", count: 3 },
-    { name: "Food", count: 3 },
-    { name: "Accommodation", count: 0 },
-    { name: "Business", count: 0 },
-  ];
+  const getCategoryCounts = () => {
+    const counts = expenses.reduce((acc, expense) => {
+      acc[expense.category] = (acc[expense.category] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+
+    return [
+      { name: "All", count: expenses.length },
+      { name: "Food", count: counts.Food || 0 },
+      { name: "Accommodation", count: counts.Accommodation || 0 },
+      { name: "Business", count: counts.Business || 0 },
+    ];
+  };
+
+  if (authLoading || !user) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -121,7 +181,7 @@ const Dashboard = () => {
 
         {/* Category Filters */}
         <CategoryFilter
-          categories={categories}
+          categories={getCategoryCounts()}
           selectedCategory={selectedCategory}
           onCategorySelect={setSelectedCategory}
         />
@@ -140,9 +200,26 @@ const Dashboard = () => {
         </div>
 
         <div className="space-y-2 mb-20">
-          {mockExpenses.map((expense) => (
-            <ExpenseItem key={expense.id} expense={expense} />
-          ))}
+          {loading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : filteredExpenses.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              No expenses found. Add your first expense!
+            </div>
+          ) : (
+            filteredExpenses.map((expense) => (
+              <ExpenseItem 
+                key={expense.id} 
+                expense={{
+                  ...expense,
+                  id: parseInt(expense.id),
+                  icon: Coffee
+                }} 
+              />
+            ))
+          )}
         </div>
       </div>
 
@@ -156,10 +233,11 @@ const Dashboard = () => {
         </Button>
       </div>
 
-      <AddExpenseDialog 
-        open={isAddExpenseOpen}
-        onOpenChange={setIsAddExpenseOpen}
-      />
+        <AddExpenseDialog 
+          open={isAddExpenseOpen}
+          onOpenChange={setIsAddExpenseOpen}
+          onExpenseAdded={handleExpenseAdded}
+        />
     </div>
   );
 };
